@@ -293,6 +293,7 @@ export default function useChatSocket(
 
   return {
     socket: socketReady ? socketRef.current : null,
+    isConnected: socketReady,
     safeSend,
     sendSeen,
     onlineUsers,
