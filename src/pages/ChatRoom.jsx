@@ -1,130 +1,44 @@
-import { useEffect, useState, useRef } from "react";
-import axios from "axios";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import toast, { Toaster } from "react-hot-toast";
 import HeaderBar from "../components/Chat/HeaderBar";
 import ChatArea from "../components/Chat/ChatArea";
 import AddFriendModal from "../components/Chat/AddFriendModal";
 import FriendList from "../components/Chat/FriendsList";
 import useChatSocket from "../components/Chat/useChatSocket";
-import toast, { Toaster } from "react-hot-toast"; // ✅ added
-
-const API_URL = import.meta.env.VITE_API_URL; // ✅ base backend URL
+import api from "../utils/api";
+import { clearSession } from "../utils/auth";
 
 export default function ChatRoom() {
-  const [messages, setMessages] = useState([]);
+  const [messagesByFriend, setMessagesByFriend] = useState({});
   const [friends, setFriends] = useState([]);
   const [requests, setRequests] = useState([]);
   const [showAddFriend, setShowAddFriend] = useState(false);
   const [friendEmail, setFriendEmail] = useState("");
   const [privateTo, setPrivateTo] = useState("");
   const [privateUserId, setPrivateUserId] = useState(null);
+  const [loadingChat, setLoadingChat] = useState(false);
   const [typingUser, setTypingUser] = useState("");
   const [text, setText] = useState("");
   const [unreadCounts, setUnreadCounts] = useState({});
-  const [lastReadMap, setLastReadMap] = useState({});
   const [activeTab, setActiveTab] = useState("friends");
 
-  const username = localStorage.getItem("username");
-  const email = localStorage.getItem("email");
+  const navigate = useNavigate();
+  const username = localStorage.getItem("username") || "";
   const userId = localStorage.getItem("userId");
-  const token = localStorage.getItem("token");
 
   const bottomRef = useRef(null);
   const activeChatRef = useRef(privateTo);
+  const lastTypingSentRef = useRef(0);
 
   useEffect(() => {
     activeChatRef.current = privateTo;
   }, [privateTo]);
 
-  /** ✅ When a friend request is accepted in real time */
-  const handleFriendAccepted = (fromUsername) => {
-    console.log("✅ Friend accepted in real time:", fromUsername);
-    fetchFriends();
-    setRequests((prev) =>
-      Array.isArray(prev)
-        ? prev.filter((r) => r.username !== fromUsername)
-        : prev
-    );
-  };
-
-  /** ✅ WebSocket setup with message + friend events */
-  const { socket, safeSend, onlineUsers } = useChatSocket(
-    username,
-    (newMsg) => {
-      if (newMsg.type === "chat") return;
-      setMessages((prev) => [...prev, newMsg]);
-
-      if (
-        newMsg.type === "private" &&
-        !newMsg.isHistory &&
-        newMsg.from !== username &&
-        activeChatRef.current !== newMsg.from
-      ) {
-        setUnreadCounts((prev) => ({
-          ...prev,
-          [newMsg.from]: (prev[newMsg.from] || 0) + 1,
-        }));
-      }
-    },
-    setTypingUser,
-    setRequests,
-    handleFriendAccepted
-  );
-
-  /** ✅ Auto scroll to bottom when messages change */
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
-
-  /** ✅ Save / restore last read map */
-  useEffect(() => {
-    const saved = JSON.parse(localStorage.getItem("lastReadMap")) || {};
-    setLastReadMap(saved);
-  }, []);
-
-  useEffect(() => {
-    localStorage.setItem("lastReadMap", JSON.stringify(lastReadMap));
-  }, [lastReadMap]);
-
-  /** ✅ Fetch chat history between logged-in user and selected friend */
-  const fetchChatHistory = async (selectedUser) => {
+  const fetchFriends = useCallback(async () => {
+    if (!userId) return;
     try {
-      setMessages([]);
-      const resUser = await axios.get(`${API_URL}/api/auth/users`);
-      const users = resUser.data;
-      const receiver = users.find((u) => u.username === selectedUser);
-      if (!receiver) return;
-
-      setPrivateUserId(receiver.id);
-      setPrivateTo(selectedUser);
-      setUnreadCounts((prev) => ({ ...prev, [selectedUser]: 0 }));
-      setLastReadMap((prev) => ({ ...prev, [selectedUser]: Date.now() }));
-
-      const res = await axios.get(`${API_URL}/api/chat/history/${receiver.id}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = res.data;
-      if (!data.messages) return;
-
-      const formatted = data.messages.map((m) => ({
-        from: m.sender_name,
-        to: m.receiver_name,
-        text: m.content,
-        time: new Date(m.created_at).toISOString(),
-        type: "private",
-        isHistory: true,
-      }));
-
-      setMessages(formatted);
-      setActiveTab("chat");
-    } catch (err) {
-      console.error("❌ Error loading chat history:", err);
-    }
-  };
-
-  /** ✅ Fetch friends list from backend */
-  const fetchFriends = async () => {
-    try {
-      const res = await axios.get(`${API_URL}/api/friends/list/${userId}`);
+      const res = await api.get(`/api/friends/list/${userId}`);
       const unique = Array.isArray(res.data)
         ? res.data.filter(
             (v, i, a) => a.findIndex((t) => t.id === v.id) === i
@@ -134,61 +48,234 @@ export default function ChatRoom() {
     } catch (err) {
       console.error("❌ Error fetching friends:", err);
     }
-  };
+  }, [userId]);
 
-  /** ✅ Fetch incoming friend requests */
-  const fetchRequests = async () => {
+  const fetchRequests = useCallback(async () => {
+    if (!userId) return;
     try {
-      const res = await axios.get(`${API_URL}/api/friends/requests/${userId}`);
-      setRequests(res.data);
+      const res = await api.get(`/api/friends/requests/${userId}`);
+      setRequests(Array.isArray(res.data) ? res.data : []);
     } catch (err) {
       console.error("❌ Error fetching requests:", err);
     }
-  };
+  }, [userId]);
+
+  const handleFriendAccepted = useCallback(
+    (fromUsername) => {
+      fetchFriends();
+      setRequests((prev) =>
+        Array.isArray(prev)
+          ? prev.filter((r) => r.username !== fromUsername)
+          : prev
+      );
+    },
+    [fetchFriends]
+  );
+
+  const handleFriendRemoved = useCallback(
+    (removedUsername) => {
+      fetchFriends();
+      setRequests((prev) =>
+        Array.isArray(prev)
+          ? prev.filter((r) => r.username !== removedUsername)
+          : prev
+      );
+      if (activeChatRef.current === removedUsername) {
+        setPrivateTo("");
+        setPrivateUserId(null);
+        setActiveTab("friends");
+      }
+    },
+    [fetchFriends]
+  );
+
+  const sendSeenRef = useRef(null);
+
+  const handleIncomingMessage = useCallback(
+    (newMsg) => {
+      if (newMsg.type !== "private") return;
+
+      const peerUsername = newMsg.from === username ? newMsg.to : newMsg.from;
+      if (!peerUsername) return;
+
+      setMessagesByFriend((prev) => {
+        const list = prev[peerUsername] || [];
+
+        // Replace optimistic message if server echoed back our clientTempId
+        if (newMsg.clientTempId) {
+          const idx = list.findIndex(
+            (m) => m.clientTempId === newMsg.clientTempId
+          );
+          if (idx !== -1) {
+            const updated = [...list];
+            updated[idx] = { ...updated[idx], ...newMsg, clientTempId: undefined };
+            return { ...prev, [peerUsername]: updated };
+          }
+        }
+
+        if (newMsg.id && list.some((m) => m.id === newMsg.id)) {
+          return prev;
+        }
+
+        return { ...prev, [peerUsername]: [...list, newMsg] };
+      });
+
+      if (!newMsg.isHistory && newMsg.from !== username) {
+        if (activeChatRef.current === newMsg.from) {
+          if (newMsg.fromId) {
+            sendSeenRef.current?.(newMsg.fromId);
+          }
+        } else {
+          setUnreadCounts((prev) => ({
+            ...prev,
+            [newMsg.from]: (prev[newMsg.from] || 0) + 1,
+          }));
+        }
+      }
+    },
+    [username]
+  );
+
+  const handleDelivered = useCallback(({ messageId }) => {
+    if (!messageId) return;
+    setMessagesByFriend((prev) => {
+      let changed = false;
+      const next = {};
+      for (const [peer, list] of Object.entries(prev)) {
+        next[peer] = list.map((m) => {
+          if (m.id === messageId && !m.delivered) {
+            changed = true;
+            return { ...m, delivered: true };
+          }
+          return m;
+        });
+      }
+      return changed ? next : prev;
+    });
+  }, []);
+
+  const handleSeen = useCallback(({ from, messageIds }) => {
+    if (!from) return;
+    setMessagesByFriend((prev) => {
+      const list = prev[from];
+      if (!list) return prev;
+      const idSet = Array.isArray(messageIds) ? new Set(messageIds) : null;
+      return {
+        ...prev,
+        [from]: list.map((m) => {
+          if (m.from === username && (!idSet || !m.id || idSet.has(m.id))) {
+            return { ...m, delivered: true, seen: true };
+          }
+          return m;
+        }),
+      };
+    });
+  }, [username]);
+
+  const { safeSend, sendSeen, onlineUsers } = useChatSocket(username, {
+    onMessage: handleIncomingMessage,
+    setTypingUser,
+    setRequests,
+    onFriendAccepted: handleFriendAccepted,
+    onFriendRemoved: handleFriendRemoved,
+    onDelivered: handleDelivered,
+    onSeen: handleSeen,
+  });
+
+  useEffect(() => {
+    sendSeenRef.current = sendSeen;
+  }, [sendSeen]);
+
+  const currentMessages = privateTo ? messagesByFriend[privateTo] || [] : [];
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [currentMessages.length, privateTo]);
 
   useEffect(() => {
     if (!userId) return;
     fetchFriends();
     fetchRequests();
-  }, [userId]);
+  }, [userId, fetchFriends, fetchRequests]);
 
-  /** ✅ Add friend by email */
-  const handleAddFriend = async () => {
-    if (!friendEmail.trim()) return toast.error("Enter valid email");
+  const fetchChatHistory = async (friend) => {
+    if (!friend?.id || !friend?.username) return;
     try {
-      await axios.post(`${API_URL}/api/friends/add`, {
-        requesterEmail: email,
-        receiverEmail: friendEmail.trim(),
+      setLoadingChat(true);
+      setPrivateUserId(friend.id);
+      setPrivateTo(friend.username);
+      setUnreadCounts((prev) => ({ ...prev, [friend.username]: 0 }));
+      setActiveTab("chat");
+
+      const res = await api.get(`/api/chat/history/${friend.id}`);
+      const data = res.data;
+      const formatted = Array.isArray(data?.messages)
+        ? data.messages.map((m) => ({
+            id: m.id,
+            from: m.sender_name,
+            fromId: m.sender_id,
+            to: m.receiver_name,
+            toId: m.receiver_id,
+            text: m.content,
+            time: new Date(m.created_at).toISOString(),
+            delivered: m.delivered,
+            seen: m.seen,
+            type: "private",
+            isHistory: true,
+          }))
+        : [];
+
+      setMessagesByFriend((prev) => ({
+        ...prev,
+        [friend.username]: formatted,
+      }));
+      sendSeen(friend.id);
+    } catch (err) {
+      console.error("❌ Error loading chat history:", err);
+      toast.error(err.response?.data?.message || "Failed to load chat history");
+    } finally {
+      setLoadingChat(false);
+    }
+  };
+
+  const handleAddFriend = async () => {
+    const trimmed = friendEmail.trim().toLowerCase();
+    if (!trimmed) return toast.error("Enter valid email");
+    try {
+      await api.post("/api/friends/add", {
+        receiverEmail: trimmed,
       });
       toast.success("✅ Friend request sent!");
       setShowAddFriend(false);
       setFriendEmail("");
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to send friend request");
+      toast.error(
+        err.response?.data?.message || "Failed to send friend request"
+      );
     }
   };
 
-  /** ✅ Accept / Reject / Unfriend logic */
   const handleAccept = async (id) => {
+    if (!id) {
+      await fetchRequests();
+      return;
+    }
     try {
-      await axios.post(`${API_URL}/api/friends/accept/${id}`);
-      fetchFriends();
-      fetchRequests();
-      setMessages((prev) => [
-        ...prev,
-        {
-          from: "System",
-          text: "🎉 You are now friends! You can chat each other.",
-        },
-      ]);
+      await api.post(`/api/friends/accept/${id}`);
+      await Promise.all([fetchFriends(), fetchRequests()]);
+      toast.success("🎉 Friend request accepted!");
     } catch {
       toast.error("Failed to accept request");
     }
   };
 
   const handleReject = async (id) => {
+    if (!id) {
+      await fetchRequests();
+      return;
+    }
     try {
-      await axios.post(`${API_URL}/api/friends/reject/${id}`);
+      await api.post(`/api/friends/reject/${id}`);
       fetchRequests();
       toast.success("🚫 Friend request rejected.");
     } catch (err) {
@@ -198,7 +285,12 @@ export default function ChatRoom() {
 
   const handleUnfriend = async (friendId) => {
     try {
-      await axios.delete(`${API_URL}/api/friends/remove/${userId}/${friendId}`);
+      await api.delete(`/api/friends/remove/${userId}/${friendId}`);
+      if (privateUserId === friendId) {
+        setPrivateTo("");
+        setPrivateUserId(null);
+        setActiveTab("friends");
+      }
       fetchFriends();
       toast.success("🗑️ Unfriended successfully.");
     } catch (err) {
@@ -206,59 +298,67 @@ export default function ChatRoom() {
     }
   };
 
-  /** ✅ Send private message */
   const sendMessage = () => {
-    if (!text.trim()) return;
+    const trimmed = text.trim();
+    if (!trimmed) return;
     if (!privateTo) {
       toast.error("Please select a friend to start chatting privately.");
       return;
     }
 
-    const newMessage = {
+    const clientTempId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const optimisticMessage = {
+      clientTempId,
       from: username,
       to: privateTo,
-      text,
+      text: trimmed,
       time: new Date().toISOString(),
       type: "private",
+      delivered: false,
+      seen: false,
       isHistory: false,
     };
-    setMessages((prev) => [...prev, newMessage]);
 
-    safeSend({ type: "private", to: privateTo, text });
+    setMessagesByFriend((prev) => ({
+      ...prev,
+      [privateTo]: [...(prev[privateTo] || []), optimisticMessage],
+    }));
+
+    safeSend({
+      type: "private",
+      to: privateTo,
+      text: trimmed,
+      clientTempId,
+    });
 
     setText("");
   };
 
-  /** ✍️ Typing indicator logic */
   const handleTyping = () => {
-    if (socket && socket.readyState === WebSocket.OPEN && privateTo) {
-      socket.send(
-        JSON.stringify({
-          type: "typing",
-          user: username,
-          to: privateTo,
-        })
-      );
-    }
+    if (!privateTo) return;
+    const now = Date.now();
+    if (now - lastTypingSentRef.current < 800) return;
+    lastTypingSentRef.current = now;
+    safeSend({
+      type: "typing",
+      to: privateTo,
+    });
   };
 
-  /** 🚪 Logout */
   const handleLogout = () => {
-    localStorage.clear();
-    window.location.href = "/";
+    clearSession();
+    navigate("/", { replace: true });
   };
 
   return (
     <div className="flex flex-col h-screen bg-gradient-to-b from-[#1e1e2f] to-[#2d2d44] text-white">
-    <Toaster position="top-center" />
-      {/* HEADER */}
+      <Toaster position="top-center" />
       <HeaderBar
         username={username}
         requests={requests}
         onLogout={handleLogout}
         onNotifications={fetchRequests}
         onAddFriend={() => setShowAddFriend(true)}
-        onFriends={fetchFriends}
         onAcceptRequest={handleAccept}
         onRejectRequest={handleReject}
       />
@@ -279,7 +379,7 @@ export default function ChatRoom() {
           }`}
           onClick={() => setActiveTab("requests")}
         >
-          🔔 Requests
+          🔔 Requests {requests.length > 0 ? `(${requests.length})` : ""}
         </button>
         <button
           className={`text-sm font-semibold ${
@@ -300,8 +400,10 @@ export default function ChatRoom() {
       {/* MAIN CONTENT */}
       <div className="flex flex-1 overflow-hidden bg-[#0f172a] text-white">
         {/* FRIENDS SIDEBAR */}
-        <div className="hidden md:flex flex-col w-72 bg-gradient-to-b from-[#1e1e2f] to-[#2b2b44]
-                        border-r border-gray-700 shadow-2xl rounded-r-3xl p-5 m-3">
+        <div
+          className="hidden md:flex flex-col w-72 bg-gradient-to-b from-[#1e1e2f] to-[#2b2b44]
+                     border-r border-gray-700 shadow-2xl rounded-r-3xl p-5 m-3 overflow-y-auto"
+        >
           <h2 className="text-lg font-semibold mb-3 flex items-center justify-between">
             Friends
             <button
@@ -325,7 +427,7 @@ export default function ChatRoom() {
         {/* CHAT AREA */}
         <div className="flex-1 flex flex-col bg-[#141826] rounded-l-3xl shadow-xl m-3 overflow-hidden">
           {activeTab === "friends" && (
-            <div className="p-4">
+            <div className="p-4 overflow-y-auto">
               <h2 className="text-lg font-semibold mb-4 text-blue-400">
                 Friends List
               </h2>
@@ -341,7 +443,7 @@ export default function ChatRoom() {
           )}
 
           {activeTab === "requests" && (
-            <div className="p-4">
+            <div className="p-4 overflow-y-auto">
               <h2 className="text-lg font-semibold mb-4 text-blue-400">
                 Friend Requests
               </h2>
@@ -350,7 +452,7 @@ export default function ChatRoom() {
               ) : (
                 requests.map((r) => (
                   <div
-                    key={r.id}
+                    key={r.id || r.username}
                     className="flex justify-between items-center bg-[#22223a] rounded-lg px-3 py-2 mb-2"
                   >
                     <span className="text-sm">{r.username}</span>
@@ -383,10 +485,12 @@ export default function ChatRoom() {
 
           {activeTab === "chat" && privateTo && (
             <ChatArea
-              messages={messages}
+              messages={currentMessages}
+              loading={loadingChat}
               typingUser={typingUser}
               username={username}
               privateTo={privateTo}
+              isOnline={onlineUsers.includes(privateTo)}
               sendMessage={sendMessage}
               handleTyping={handleTyping}
               text={text}
@@ -397,7 +501,6 @@ export default function ChatRoom() {
         </div>
       </div>
 
-      {/* ADD FRIEND MODAL */}
       {showAddFriend && (
         <AddFriendModal
           friendEmail={friendEmail}
@@ -406,7 +509,6 @@ export default function ChatRoom() {
           onClose={() => setShowAddFriend(false)}
         />
       )}
-      
     </div>
   );
 }

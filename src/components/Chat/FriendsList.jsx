@@ -1,23 +1,6 @@
 import React, { useEffect, useState } from "react";
-import axios from "axios";
-
-// ✅ Base backend URL from environment
-const API_URL = import.meta.env.VITE_API_URL;
-
-// 🕓 Helper to format “last seen” text
-function timeAgo(timestamp) {
-  if (!timestamp) return "unknown";
-  const diffMs = Date.now() - new Date(timestamp).getTime();
-  const diffSec = Math.floor(diffMs / 1000);
-  const diffMin = Math.floor(diffSec / 60);
-  const diffHr = Math.floor(diffMin / 60);
-  const diffDay = Math.floor(diffHr / 24);
-
-  if (diffSec < 60) return "just now";
-  if (diffMin < 60) return `${diffMin} minute${diffMin > 1 ? "s" : ""} ago`;
-  if (diffHr < 24) return `${diffHr} hour${diffHr > 1 ? "s" : ""} ago`;
-  return `${diffDay} day${diffDay > 1 ? "s" : ""} ago`;
-}
+import api from "../../utils/api";
+import { timeAgo } from "../../utils/time";
 
 export default function FriendList({
   friends,
@@ -28,22 +11,28 @@ export default function FriendList({
   handleUnfriend,
 }) {
   const [lastSeenMap, setLastSeenMap] = useState({});
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [selectedFriend, setSelectedFriend] = useState(null);
 
-  // ✅ Fetch last seen info from backend
   useEffect(() => {
+    let active = true;
+
     async function loadLastSeen() {
       try {
         const results = await Promise.all(
           friends.map((f) =>
-            axios
-              .get(`${API_URL}/api/users/lastSeen/${f.username}`)
+            api
+              .get(`/api/users/lastSeen/${encodeURIComponent(f.username)}`)
               .then((res) => ({ id: f.id, last_seen: res.data.last_seen }))
               .catch(() => ({ id: f.id, last_seen: null }))
           )
         );
 
+        if (!active) return;
         const map = {};
-        results.forEach((r) => (map[r.id] = r.last_seen));
+        results.forEach((r) => {
+          map[r.id] = r.last_seen;
+        });
         setLastSeenMap(map);
       } catch (err) {
         console.error("❌ Failed to fetch last seen info:", err);
@@ -51,7 +40,22 @@ export default function FriendList({
     }
 
     if (friends.length > 0) loadLastSeen();
-  }, [friends]);
+    return () => {
+      active = false;
+    };
+  }, [friends, onlineUsers]);
+
+  const openConfirm = (friend) => {
+    setSelectedFriend(friend);
+    setShowConfirm(true);
+  };
+
+  const confirmUnfriend = () => {
+    if (selectedFriend) {
+      handleUnfriend(selectedFriend.id);
+    }
+    setShowConfirm(false);
+  };
 
   return (
     <div className="flex flex-col">
@@ -66,14 +70,13 @@ export default function FriendList({
           return (
             <div
               key={f.id}
-              onClick={() => fetchChatHistory(f.username)}
+              onClick={() => fetchChatHistory(f)}
               className={`flex items-center justify-between p-3 rounded-xl cursor-pointer transition-all mb-2 ${
                 isActive
                   ? "bg-blue-600/70 text-white shadow-md"
                   : "bg-[#252547] hover:bg-[#333366]"
               }`}
             >
-              {/* Left side — avatar + name */}
               <div className="flex items-center gap-3">
                 <div className="h-8 w-8 rounded-full bg-gradient-to-r from-indigo-400 to-blue-400 flex items-center justify-center text-sm font-bold">
                   {f.username.charAt(0).toUpperCase()}
@@ -95,14 +98,10 @@ export default function FriendList({
                     )}
                   </span>
 
-                  {/* 🕓 Last seen info */}
                   <span className="text-xs text-gray-400">
-                    {isOnline
-                      ? "Online"
-                      : `Last seen ${timeAgo(lastSeenMap[f.id])}`}
+                    {isOnline ? "Online" : `Last seen ${timeAgo(lastSeenMap[f.id])}`}
                   </span>
 
-                  {/* 🔔 Unread notifications */}
                   {unread > 0 && (
                     <div className="flex items-center gap-1 mt-1">
                       <span className="text-yellow-400 text-xs">🔔</span>
@@ -114,12 +113,11 @@ export default function FriendList({
                 </div>
               </div>
 
-              {/* Right side — Unfriend Button */}
               {handleUnfriend && (
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
-                    handleUnfriend(f.id);
+                    openConfirm(f);
                   }}
                   className="text-xs text-red-400 hover:text-red-500 ml-2"
                   title="Unfriend"
@@ -130,6 +128,40 @@ export default function FriendList({
             </div>
           );
         })
+      )}
+
+      {showConfirm && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50">
+          <div className="bg-[#1e1e2f] p-6 rounded-xl shadow-lg border border-gray-600 w-80">
+            <h2 className="text-lg font-semibold text-white mb-3">
+              Confirm Unfriend
+            </h2>
+
+            <p className="text-gray-300 mb-5">
+              Do you really want to unfriend{" "}
+              <span className="text-blue-400 font-bold">
+                {selectedFriend?.username}
+              </span>
+              ?
+            </p>
+
+            <div className="flex justify-end gap-3">
+              <button
+                onClick={() => setShowConfirm(false)}
+                className="px-4 py-2 rounded-lg bg-gray-600 text-white hover:bg-gray-700"
+              >
+                Cancel
+              </button>
+
+              <button
+                onClick={confirmUnfriend}
+                className="px-4 py-2 rounded-lg bg-red-600 text-white hover:bg-red-700"
+              >
+                Yes, Unfriend
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

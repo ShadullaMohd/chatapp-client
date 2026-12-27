@@ -1,47 +1,58 @@
-import { useState } from "react";
-import axios from "axios";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import toast, { Toaster } from "react-hot-toast"; // ✅ added
-
-// ✅ Base backend URL from environment
-const API_URL = import.meta.env.VITE_API_URL;
+import toast, { Toaster } from "react-hot-toast";
+import { FiEye, FiEyeOff } from "react-icons/fi";
+import api from "../utils/api";
+import { isTokenValid } from "../utils/auth";
 
 export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPass] = useState("");
+  const [showPass, setShowPass] = useState(false);
+  const [loading, setLoading] = useState(false);
+
   const nav = useNavigate();
 
-  // ✅ LOGIN FUNCTION
+  useEffect(() => {
+    if (isTokenValid(localStorage.getItem("token"))) {
+      nav("/chat", { replace: true });
+    }
+  }, [nav]);
+
   const handleLogin = async (e) => {
     e.preventDefault();
-    if (!email || !password) {
-      toast.error("Please enter your Gmail and password"); 
+
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password) {
+      toast.error("Please enter your Gmail and password");
       return;
     }
 
+    setLoading(true);
+
     try {
-      const res = await axios.post(`${API_URL}/api/auth/login`, {
-        email, // ✅ use email now
+      const res = await api.post("/api/auth/login", {
+        email: trimmedEmail,
         password,
       });
 
-      // ✅ Save user info to localStorage
       localStorage.setItem("token", res.data.token);
       localStorage.setItem("username", res.data.user.username);
       localStorage.setItem("email", res.data.user.email);
-      localStorage.setItem("userId", res.data.user.id);
+      localStorage.setItem("userId", String(res.data.user.id));
 
       toast.success("✅ Login successful! Redirecting...");
-      setTimeout(() => nav("/chat", { replace: true }), 800); // small delay for UX
+      setTimeout(() => nav("/chat", { replace: true }), 400);
     } catch (err) {
       toast.error(err.response?.data?.message || "Login failed");
+    } finally {
+      setLoading(false);
     }
   };
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-b from-[#1e1e2f] to-[#2b2b44] px-4 text-white">
-      {/* ✅ Toast Container */}
-      <Toaster position="top-center" reverseOrder={false} />
+      <Toaster position="top-center" />
 
       <div className="w-full max-w-md bg-[#141826] rounded-2xl shadow-2xl border border-gray-700 p-8">
         <h1 className="text-3xl font-extrabold text-center text-blue-400 mb-6 tracking-wide">
@@ -49,7 +60,6 @@ export default function Login() {
         </h1>
 
         <form onSubmit={handleLogin} className="flex flex-col space-y-4">
-          {/* 📨 Email Input */}
           <input
             type="email"
             className="w-full p-3 rounded-lg bg-[#252547] border border-gray-600 text-gray-100 placeholder-gray-400 focus:ring-2 focus:ring-blue-500 outline-none"
@@ -58,25 +68,40 @@ export default function Login() {
             onChange={(e) => setEmail(e.target.value)}
           />
 
-          {/* 🔒 Password Input */}
-          <input
-            type="password"
-            className="w-full p-3 rounded-lg bg-[#252547] border border-gray-600 text-gray-100 placeholder-gray-400 focus:ring-2 focus:ring-blue-500 outline-none"
-            placeholder="Password"
-            value={password}
-            onChange={(e) => setPass(e.target.value)}
-          />
+          <div className="relative">
+            <input
+              type={showPass ? "text" : "password"}
+              className="w-full p-3 rounded-lg bg-[#252547] border border-gray-600 text-gray-100 placeholder-gray-400 focus:ring-2 focus:ring-blue-500 outline-none"
+              placeholder="Password"
+              value={password}
+              onChange={(e) => setPass(e.target.value)}
+            />
 
-          {/* 🚀 Login Button */}
+            <span
+              onClick={() => setShowPass(!showPass)}
+              className="absolute right-3 top-3 cursor-pointer text-gray-300 hover:text-white"
+            >
+              {showPass ? <FiEyeOff size={20} /> : <FiEye size={20} />}
+            </span>
+          </div>
+
           <button
             type="submit"
-            className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-semibold py-3 rounded-lg shadow-md transition-all duration-300"
+            disabled={loading}
+            className={`w-full py-3 rounded-lg font-semibold shadow-md transition-all duration-300 ${
+              loading
+                ? "bg-blue-400 cursor-not-allowed"
+                : "bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700"
+            }`}
           >
-            Login
+            {loading ? (
+              <div className="w-5 h-5 mx-auto border-2 border-white border-t-transparent rounded-full animate-spin" />
+            ) : (
+              "Login"
+            )}
           </button>
         </form>
 
-        {/* 🔗 Register Redirect */}
         <p className="text-sm text-gray-400 text-center mt-5">
           Don’t have an account?{" "}
           <span
