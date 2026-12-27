@@ -161,7 +161,7 @@ export default function Register() {
             </h1>
             <p className="text-sm text-slate-400 mt-1">
               {step === "register"
-                ? "Set up your ChatConnect profile in seconds"
+                ? "Set up your Let’s Connect profile in seconds"
                 : "We sent a 6-digit code to your inbox"}
             </p>
 

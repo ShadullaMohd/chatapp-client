@@ -84,7 +84,7 @@ export default function Login() {
               <FiMessageCircle className="text-white" size={26} />
             </div>
             <span className="text-xs font-semibold uppercase tracking-[0.2em] text-indigo-400 mb-1">
-              ChatConnect
+              Let’s Connect
             </span>
             <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
               Welcome back
@@ -165,7 +165,7 @@ export default function Login() {
 
           <div className="mt-6 pt-5 border-t border-white/10 flex flex-col items-center gap-3">
             <p className="text-sm text-slate-400">
-              New to ChatConnect?{" "}
+              New to Let’s Connect?{" "}
               <button
                 type="button"
                 onClick={() => nav("/register")}

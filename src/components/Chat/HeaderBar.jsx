@@ -46,7 +46,7 @@ export default function HeaderBar({
           <div className="flex flex-col">
             <div className="flex items-center gap-2">
               <h2 className="font-bold text-lg tracking-tight text-white select-none leading-none">
-                ChatConnect
+                Let’s Connect
               </h2>
               <span
                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${

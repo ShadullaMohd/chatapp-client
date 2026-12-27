@@ -594,7 +594,7 @@ export default function ChatRoom() {
               </div>
               <h3 className="text-xl font-bold text-white">
                 {friends.length === 0
-                  ? "Welcome to ChatConnect"
+                  ? "Welcome to Let’s Connect"
                   : "Select a conversation"}
               </h3>
               <p className="text-sm text-slate-400 max-w-sm mt-2 mb-6">
